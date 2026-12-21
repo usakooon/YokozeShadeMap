@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YOKOZE Shade Map | 横瀬町の道路沿いの樹冠と日陰</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+:root{--ink:#14342d;--muted:#5e7068;--bg:#f8faf6;--card:#fff;--green:#247456;--line:#dce6dc}
+*{box-sizing:border-box}body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{height:74px;display:flex;align-items:center;justify-content:space-between;padding:12px 26px;background:#153c32;color:#fff;gap:12px}
+h1{font-size:25px;margin:0;letter-spacing:-.4px;font-weight:750}header p{font-size:12px;margin:3px 0 0;color:#c8ded2}header a{color:#e5f1e9;text-decoration:none;white-space:nowrap;font-size:13px}
+main{display:grid;grid-template-columns:minmax(310px,365px) 1fr;height:calc(100dvh - 74px);min-height:480px}
+aside{overflow:auto;padding:20px;background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:18px}
+.mapwrap{position:relative;min-width:0;min-height:0}#map{width:100%;height:100%;background:#edf1e9}
+h2{font-size:15px;margin:0 0 10px}p{margin:6px 0;line-height:1.7}small,.small{font-size:12px;line-height:1.65;color:var(--muted)}
+.segment{border:1px solid var(--line);border-radius:10px;background:white;display:grid;grid-template-columns:1fr 1fr;overflow:hidden}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:#fff;padding:9px 11px;font-weight:650}
+button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
+.segment button{border-radius:0;border:0;padding:13px 10px}.times{display:flex;gap:6px;margin-top:9px}.times button{flex:1}
+.card{border:1px solid var(--line);background:white;border-radius:12px;padding:14px}.summary{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat{padding:12px;background:#eff5ed;border-radius:8px}.stat b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.stat span{font-size:11px;line-height:1.4;color:var(--muted)}
+.legend{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px 0 6px}.legend div{height:9px;border-radius:3px}.labels{display:flex;justify-content:space-between;color:var(--muted);font-size:11px}
+.checks{display:flex;flex-direction:column;gap:10px}.checks label{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:550}input[type=checkbox]{accent-color:#247456;width:17px;height:17px}
+.chm-ramp{display:flex;align-items:center;gap:4px;margin-left:25px;font-size:11px;color:var(--muted)}.chm-ramp i{width:22px;height:8px;display:inline-block}
+#status{position:absolute;left:15px;top:15px;max-width:calc(100% - 32px);background:#fff;color:var(--ink);padding:10px 14px;border:1px solid var(--line);border-radius:8px;box-shadow:0 3px 14px #0001;z-index:1;display:none}#status.show{display:block}
+a{color:#236c54}details summary{cursor:pointer;font-weight:650}details p{font-size:12px;color:var(--muted)}
+.maplibregl-popup-content{font-family:inherit;border-radius:9px;padding:13px;color:var(--ink)}
+.popup h3{margin:0 0 8px;font-size:14px}.popup p{margin:4px 0;font-size:12px}.popup strong{font-size:18px}
+footer{font-size:11px;color:var(--muted);line-height:1.6}
+@media(max-width:730px){header{height:auto;min-height:66px;padding:12px 14px}h1{font-size:20px}header p{max-width:250px;line-height:1.45}main{display:flex;flex-direction:column;height:auto;min-height:0}.mapwrap{order:-1;height:50dvh;min-height:350px}aside{border-right:0;padding:14px;overflow:visible;gap:14px}.summary{grid-template-columns:1fr 1fr}.card{padding:12px}}
+</style></head>
+<body>
+<header><div><h1>YOKOZE Shade Map</h1><p>横瀬町の道路沿いの樹冠と、樹木による潜在的な日陰</p></div><a href="https://github.com/usakooon/YokozeShadeMap" target="_blank" rel="noopener">データ・コード ↗</a></header>
+<main><aside>
+<div><h2>表示する指標</h2><div class="segment" id="modes"><button data-metric="canopy_pct" aria-pressed="true">樹冠被覆率</button><button data-metric="shade_12" aria-pressed="false">推定日陰率</button></div>
+<div id="times" class="times" hidden><button data-time="09" aria-pressed="false">9時</button><button data-time="12" aria-pressed="true">12時</button><button data-time="15" aria-pressed="false">15時</button></div><p class="small" id="mode-note">道路中心線の両側5mの範囲に、高さ2m以上の樹冠がどれだけあるかを表します。</p></div>
+<div class="card"><h2>横瀬町の分析結果</h2><div class="summary"><div class="stat"><b id="road-stat">—</b><span id="road-label">道路周辺の樹冠被覆率</span></div><div class="stat"><b id="town-stat">—</b><span id="town-label">町域の樹冠被覆率</span></div></div><p class="small" id="meta">データ処理の完了を待っています。</p>
+<div class="legend"><div style="background:#d97751"></div><div style="background:#e7a959"></div><div style="background:#a1be76"></div><div style="background:#4b9867"></div><div style="background:#17674c"></div></div><div class="labels"><span>0%</span><span>10%</span><span>25%</span><span>50%</span><span>75–100%</span></div><p class="small">灰色：有効な標本が不足。道路をタップすると区間の詳細を表示。</p></div>
+<div class="card"><h2>レイヤー</h2><div class="checks">
+<label><input id="roads" type="checkbox" checked>道路区間</label>
+<label><input id="canopy" type="checkbox" checked>樹冠高（背景）</label>
+<div class="chm-ramp"><span>2m</span><i style="background:#b2dc8d"></i><i style="background:#6eaf69"></i><i style="background:#318454"></i><i style="background:#196445"></i><i style="background:#0b4636"></i><span>30m以上</span></div>
+<label><input id="rivers" type="checkbox" checked>河川・水路</label>
+<label><input id="boundary" type="checkbox" checked>町境界</label>
+</div><button id="reset" style="margin-top:14px;width:100%">横瀬町全体を表示</button></div>
+<details open><summary>分析方法と注意点</summary><p>樹冠高を2m格子に変換し、道路中心線を最大100m程度の区間に分割。中心線の両側5mのバッファで、高さ2m以上の樹冠がある格子の割合を集計します。町全体の値には山林が含まれます。比較対象となる他地域は未調査です。</p><p>日陰は6月21日の9・12・15時（JST）、樹木を不透明な鉛直柱と仮定して、平坦な地面へ投影した潜在的な日陰です。地形・建物・樹冠透過率や現地の気象は考慮していません。実測日陰率ではありません。CHMv2の0値には欠測が含まれ得るため、被覆率を過小評価する可能性があります。道路幅や歩道の位置も実測ではありません。</p></details>
+<footer>樹冠高：Meta &amp; WRI, CHMv2 (2026), CC BY 4.0、元画像 © Vantor。行政界：Geoshape／国土数値情報（2023）。道路・河川：© OpenStreetMap contributors（ODbL）。背景：国土地理院 淡色地図。<p><a href="https://github.com/usakooon/YokozeShadeMap">方法・出典・RAWデータ</a></p></footer>
+</aside><div class="mapwrap"><div id="map"></div><div id="status" role="status" class="show">地図とデータを読み込み中…</div></div></main>
+<script>
+const $=id=>document.getElementById(id), pct=n=>typeof n==="number"?n.toFixed(1)+"%":"—";
+let metric="canopy_pct", selectedTime="12", summary=null, ready=false, bounds=[[139.04,35.93],[139.20,36.03]];
+const map=new maplibregl.Map({container:"map",center:[139.112,35.979],zoom:12.2,style:{version:8,sources:{gsi:{type:"raster",tiles:["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],tileSize:256,maxzoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>'}},layers:[{id:"basemap",type:"raster",source:"gsi"}]}});
+map.addControl(new maplibregl.NavigationControl({showCompass:true}),"bottom-right");
+map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
+function fit(){map.fitBounds(bounds,{padding:34,duration:700,maxZoom:14});}
+function paint(){return ["case",["==",["typeof",["get",metric]],"number"],["step",["number",["get",metric],0],"#d97751",10,"#e7a959",25,"#a1be76",50,"#4b9867",75,"#17674c"],"#8e9898"];}
+function update(){
+ document.querySelectorAll("[data-metric]").forEach(b=>b.setAttribute("aria-pressed",String((metric==="canopy_pct")===(b.dataset.metric==="canopy_pct"))));
+ $("times").style.display=metric==="canopy_pct"?"none":"flex";
+ document.querySelectorAll("[data-time]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.time===selectedTime)));
+ const shade=metric!=="canopy_pct";
+ $("mode-note").textContent=shade?"2026年6月21日 "+selectedTime+":00（JST）の樹木の潜在的な日陰。平坦地・不透明樹冠の仮定による推定。":"道路中心線の両側5mの範囲に、高さ2m以上の樹冠がどれだけあるかを表します。";
+ $("road-label").textContent=shade?"道路周辺の推定日陰率":"道路周辺の樹冠被覆率";
+ $("town-label").textContent=shade?"町域の推定日陰率":"町域の樹冠被覆率";
+ if(summary){$("road-stat").textContent=pct(summary.overall[metric]);$("town-stat").textContent=pct(summary.town[metric]);$("meta").textContent=summary.road_segments.toLocaleString()+" 区間 • 道路延長 "+summary.road_length_km.toFixed(1)+" km • 重複しない道路バッファで集計";}
+ if(ready)map.setPaintProperty("road-line","line-color",paint());
+}
+for(const b of document.querySelectorAll("[data-metric]"))b.onclick=()=>{metric=b.dataset.metric==="canopy_pct"?"canopy_pct":"shade_"+selectedTime;update();};
+for(const b of document.querySelectorAll("[data-time]"))b.onclick=()=>{selectedTime=b.dataset.time;metric="shade_"+selectedTime;update();};
+const lookup={roads:["road-casing","road-line"],canopy:["canopy-overlay"],rivers:["river-line"],boundary:["boundary-line"]};
+for(const [id,layers] of Object.entries(lookup))$(id).onchange=()=>{for(const layer of layers)if(map.getLayer(layer))map.setLayoutProperty(layer,"visibility",$(id).checked?"visible":"none");};
+$("reset").onclick=fit;update();
+async function json(path){const r=await fetch(path);if(!r.ok)throw new Error(path+" HTTP "+r.status);return r.json();}
+map.on("load",async()=>{
+ try{
+  const [s,b,r,w]=await Promise.all([json("data/summary.json"),json("data/boundary.geojson"),json("data/roads.geojson"),json("data/rivers.geojson")]);
+  if(s.status!=="complete"||!r.features.length)throw new Error("No data");
+  summary=s;bounds=[[s.bounds[0],s.bounds[1]],[s.bounds[2],s.bounds[3]]];
+  map.addSource("chm",{type:"image",url:"data/canopy.png",coordinates:s.image_coordinates});
+  map.addLayer({id:"canopy-overlay",type:"raster",source:"chm",paint:{"raster-opacity":0.72,"raster-fade-duration":0}});
+  map.addSource("boundary",{type:"geojson",data:b});map.addLayer({id:"boundary-line",type:"line",source:"boundary",paint:{"line-color":"#243f39","line-width":1.8,"line-dasharray":[4,2]}});
+  map.addSource("river",{type:"geojson",data:w,attribution:"© OpenStreetMap contributors"});
+  map.addLayer({id:"river-line",type:"line",source:"river",paint:{"line-color":"#3e9bc7","line-width":["match",["get","waterway"],"river",3,1.5],"line-opacity":0.85}});
+  map.addSource("roads",{type:"geojson",data:r,attribution:"© OpenStreetMap contributors"});
+  map.addLayer({id:"road-casing",type:"line",source:"roads",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#fff","line-width":["interpolate",["linear"],["zoom"],10,2,14,5,18,9],"line-opacity":0.9}});
+  map.addLayer({id:"road-line",type:"line",source:"roads",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":paint(),"line-width":["interpolate",["linear"],["zoom"],10,1.3,14,3.6,18,7],"line-opacity":0.95}});
+  ready=true;update();fit();$("status").classList.remove("show");
+  map.on("mouseenter","road-line",()=>map.getCanvas().style.cursor="pointer");map.on("mouseleave","road-line",()=>map.getCanvas().style.cursor="");
+  map.on("click","road-line",e=>{
+   const p=e.features[0].properties;const node=document.createElement("div");node.className="popup";
+   const h=document.createElement("h3");h.textContent=p.name||"道路区間";node.append(h);
+   const add=(label,value)=>{const el=document.createElement("p");el.textContent=label+" "+value;node.append(el);};
+   add("区間長",Number(p.length_m).toFixed(0)+"m");add("樹冠被覆率",pct(p.canopy_pct));add("推定日陰率（9時）",pct(p.shade_09));add("推定日陰率（12時）",pct(p.shade_12));add("推定日陰率（15時）",pct(p.shade_15));add("有効格子率",pct(p.data_coverage_pct));
+   new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(node).addTo(map);
+  });
+ }catch(e){console.error(e);$("status").textContent="実データをまだ読み込めません。GitHub Actionsの処理完了を確認してください。数値の仮表示は行いません。";$("meta").textContent="未処理またはデータ読み込みエラー";fit();}
+});
+</script></body></html>
