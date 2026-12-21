@@ -1,0 +1,69 @@
+name: Build Yokoze data and map
+on:
+  push:
+    branches: [main]
+    paths:
+      - analyze.py
+      - requirements.txt
+      - docs/index.html
+      - .github/workflows/build.yml
+  workflow_dispatch:
+concurrency:
+  group: yokoze-build
+  cancel-in-progress: false
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install published GIS libraries
+        run: pip install -r requirements.txt
+      - name: Acquire and analyze open datasets
+        run: python analyze.py
+      - name: Verify real data outputs
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          s=json.loads(pathlib.Path('docs/data/summary.json').read_text())
+          assert s['status']=='complete' and s['road_segments']>0 and s['overall']['canopy_pct'] is not None
+          assert pathlib.Path('data/raw/boundary.geojson').exists()
+          assert pathlib.Path('data/raw/osm_overpass.json').exists()
+          assert list(pathlib.Path('data/raw/chm').glob('*.tif'))
+          assert pathlib.Path('docs/data/roads.geojson').stat().st_size<50_000_000
+          print(s)
+          for p in pathlib.Path('data').rglob('*'):
+              if p.is_file(): assert p.stat().st_size < 98_000_000, str(p)
+          PY
+      - name: Commit source subsets and generated data to Code
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data docs/data
+          if ! git diff --cached --quiet; then
+            git commit -m "Generate actual Yokose canopy and potential shade datasets"
+            git push origin HEAD:main
+          fi
+      - name: Upload static map
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+  deploy:
+    needs: analysis
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
