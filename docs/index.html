@@ -21,7 +21,7 @@ button[aria-pressed=true]{background:var(--green);color:white;border-color:var(-
 .legend{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px 0 6px}.legend div{height:9px;border-radius:3px}.labels{display:flex;justify-content:space-between;color:var(--muted);font-size:11px}
 .checks{display:flex;flex-direction:column;gap:10px}.checks label{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:550}input[type=checkbox]{accent-color:#247456;width:17px;height:17px}
 .chm-ramp{display:flex;align-items:center;gap:4px;margin-left:25px;font-size:11px;color:var(--muted)}.chm-ramp i{width:22px;height:8px;display:inline-block}
-#status{position:absolute;left:15px;top:15px;max-width:calc(100% - 32px);background:#fff;color:var(--ink);padding:10px 14px;border:1px solid var(--line);border-radius:8px;box-shadow:0 3px 14px #0001;z-index:1;display:none}#status.show{display:block}
+#status{position:absolute;isolation:isolate;left:15px;top:15px;max-width:calc(100% - 32px);background:#fff;color:var(--ink);padding:10px 14px;border:1px solid var(--line);border-radius:8px;box-shadow:0 3px 14px #0001;z-index:1001;display:none}#status.show{display:block}
 a{color:#236c54}details summary{cursor:pointer;font-weight:650}details p{font-size:12px;color:var(--muted)}
 .maplibregl-popup-content{font-family:inherit;border-radius:9px;padding:13px;color:var(--ink)}
 .popup h3{margin:0 0 8px;font-size:14px}.popup p{margin:4px 0;font-size:12px}.popup strong{font-size:18px}
@@ -63,10 +63,13 @@ footer{font-size:11px;color:var(--muted);line-height:1.6}
 <script>
 const $=id=>document.getElementById(id), pct=n=>typeof n==="number"?n.toFixed(2)+"%":"—";
 let metric="canopy_pct", selectedTime="12", summary=null, ready=false, bounds=[[139.04,35.93],[139.20,36.03]];
-const map=new maplibregl.Map({container:"map",center:[139.112,35.979],zoom:12.2,style:{version:8,sources:{gsi:{type:"raster",tiles:["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],tileSize:256,maxzoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>'}},layers:[{id:"basemap",type:"raster",source:"gsi"}]}});
+let map=null,flatMap=null,flatLayers={},flatData;
+if(window.maplibregl && document.createElement("canvas").getContext("webgl2"))try{
+map=new maplibregl.Map({container:"map",center:[139.112,35.979],zoom:12.2,style:{version:8,sources:{gsi:{type:"raster",tiles:["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],tileSize:256,maxzoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>'}},layers:[{id:"basemap",type:"raster",source:"gsi"}]}});
 map.addControl(new maplibregl.NavigationControl({showCompass:true}),"bottom-right");
 map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
-function fit(){map.fitBounds(bounds,{padding:34,duration:700,maxZoom:14});}
+}catch(e){map=null;}
+function fit(){if(!map){flatMap?.fitBounds(bounds.map(([x,y])=>[y,x]));return;}map.fitBounds(bounds,{padding:34,duration:700,maxZoom:14});}
 function paint(){return ["case",["==",["typeof",["get",metric]],"number"],["step",["number",["get",metric],0],"#d97751",10,"#e7a959",25,"#a1be76",50,"#4b9867",75,"#17674c"],"#8e9898"];}
 const typeLabel={
  residential:"住宅街",trunk:"主要幹線道路",path:"小径",track:"農林道等",
@@ -96,7 +99,7 @@ function initTypes(features){
 function applyTypes(){
  roadPopup?.remove();
  const filter=chosen.size?["in",["get","highway"],["literal",[...chosen]]]:null;
- for(const id of lookup.roads)map.setFilter(id,filter);
+ if(map)for(const id of lookup.roads)map.setFilter(id,filter);
  $("roads").checked=true;
  $("roads").onchange();
  update();
@@ -130,19 +133,55 @@ function update(){
   $("town-stat").textContent=pct(summary.town[metric]);
   $("meta").textContent="道路は区間長で重み付けした平均。町域は山林を含む面積比で固定。全道路の重複を除いた面積比は"+pct(summary.overall[metric])+"。";
  }
+ if(ready&&!map){drawFlat();return;}
  if(ready)map.setPaintProperty("road-line","line-color",paint());
 }
 for(const b of document.querySelectorAll("[data-metric]"))b.onclick=()=>{metric=b.dataset.metric==="canopy_pct"?"canopy_pct":"shade_"+selectedTime;update();};
 for(const b of document.querySelectorAll("[data-time]"))b.onclick=()=>{selectedTime=b.dataset.time;metric="shade_"+selectedTime;update();};
 const lookup={roads:["road-casing","road-line"],canopy:["canopy-overlay"],rivers:["river-line"],boundary:["boundary-line"]};
-for(const [id,layers] of Object.entries(lookup))$(id).onchange=()=>{if(id==="roads")roadPopup?.remove();for(const layer of layers)if(map.getLayer(layer))map.setLayoutProperty(layer,"visibility",$(id).checked?"visible":"none");};
+for(const [id,layers] of Object.entries(lookup))$(id).onchange=()=>{if(id==="roads")roadPopup?.remove();if(!map){for(const layer of layers){const l=flatLayers[layer];if(l)$(id).checked?l.addTo(flatMap):l.remove();}return;}
+ for(const layer of layers)if(map.getLayer(layer))map.setLayoutProperty(layer,"visibility",$(id).checked?"visible":"none");};
 $("reset").onclick=fit;update();
 async function json(path){const r=await fetch(path);if(!r.ok)throw new Error(path+" HTTP "+r.status);return r.json();}
-map.on("load",async()=>{
+function drawFlat(){
+ flatLayers["road-line"].clearLayers().addData(flatData);
+}
+async function setupFlat(s,b,r,w){
+ const css=document.createElement("link");css.rel="stylesheet";css.href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";document.head.append(css);
+ await new Promise((resolve,reject)=>{const lib=document.createElement("script");lib.src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";lib.onload=resolve;lib.onerror=reject;document.head.append(lib);});
+ $("map").replaceChildren();
+ flatMap=L.map("map",{preferCanvas:true});fit();
+ L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",{maxZoom:18,attribution:"地理院タイル | © OpenStreetMap contributors"}).addTo(flatMap);
+ const [nw,,se]=s.image_coordinates;
+ flatLayers["canopy-overlay"]=L.imageOverlay("data/canopy.png",[[nw[1],nw[0]],[se[1],se[0]]],{opacity:.72});
+ flatLayers["boundary-line"]=L.geoJSON(b,{style:{color:"#243f39",weight:2,fill:false,dashArray:"5 4"}});
+ flatLayers["river-line"]=L.geoJSON(w,{style:{color:"#3e9bc7",weight:2}});
+ flatData=r;
+ flatLayers["road-line"]=L.geoJSON(null,{
+  filter:f=>!chosen.size||chosen.has(f.properties.highway),
+  style:f=>{const n=f.properties[metric];return {weight:3,opacity:.95,color:!Number.isFinite(n)?"#8e9898":n<10?"#d97751":n<25?"#e7a959":n<50?"#a1be76":n<75?"#4b9867":"#17674c"};},
+  onEachFeature:(f,l)=>l.bindPopup(()=>popupContent(f.properties))
+ });
+ L.control.scale({imperial:false}).addTo(flatMap);
+}
+function popupContent(p){
+ const node=document.createElement("div");node.className="popup";
+ const h=document.createElement("h3");h.textContent=p.name||"道路区間";node.append(h);
+ const add=(label,value)=>{const el=document.createElement("p");el.textContent=label+" "+value;node.append(el);};
+    add("道路種別",(typeLabel[p.highway]||p.highway)+" ("+p.highway+")");add("区間長",Number(p.length_m).toFixed(0)+"m");add("樹冠被覆率",pct(p.canopy_pct));add("推定日陰率（9時）",pct(p.shade_09));add("推定日陰率（12時）",pct(p.shade_12));add("推定日陰率（15時）",pct(p.shade_15));add("有効格子率",pct(p.data_coverage_pct));
+ return node;
+}
+async function start(){
  try{
   const [s,b,r,w]=await Promise.all([json("data/summary.json"),json("data/boundary.geojson"),json("data/roads.geojson"),json("data/rivers.geojson")]);
   if(s.status!=="complete"||!r.features.length)throw new Error("No data");
   summary=s;bounds=[[s.bounds[0],s.bounds[1]],[s.bounds[2],s.bounds[3]]];
+  if(!map){
+   await setupFlat(s,b,r,w);
+   initTypes(r.features);ready=true;
+   for(const id of Object.keys(lookup))$(id).onchange();
+   update();$("status").classList.remove("show");return;
+  }
   map.addSource("chm",{type:"image",url:"data/canopy.png",coordinates:s.image_coordinates});
   map.addLayer({id:"canopy-overlay",type:"raster",source:"chm",paint:{"raster-opacity":0.72,"raster-fade-duration":0}});
   map.addSource("boundary",{type:"geojson",data:b});map.addLayer({id:"boundary-line",type:"line",source:"boundary",paint:{"line-color":"#243f39","line-width":1.8,"line-dasharray":[4,2]}});
@@ -154,12 +193,9 @@ map.on("load",async()=>{
   initTypes(r.features);ready=true;for(const id of Object.keys(lookup))$(id).onchange();update();fit();$("status").classList.remove("show");
   map.on("mouseenter","road-line",()=>map.getCanvas().style.cursor="pointer");map.on("mouseleave","road-line",()=>map.getCanvas().style.cursor="");
   map.on("click","road-line",e=>{
-   const p=e.features[0].properties;const node=document.createElement("div");node.className="popup";
-   const h=document.createElement("h3");h.textContent=p.name||"道路区間";node.append(h);
-   const add=(label,value)=>{const el=document.createElement("p");el.textContent=label+" "+value;node.append(el);};
-   add("道路種別",(typeLabel[p.highway]||p.highway)+" ("+p.highway+")");add("区間長",Number(p.length_m).toFixed(0)+"m");add("樹冠被覆率",pct(p.canopy_pct));add("推定日陰率（9時）",pct(p.shade_09));add("推定日陰率（12時）",pct(p.shade_12));add("推定日陰率（15時）",pct(p.shade_15));add("有効格子率",pct(p.data_coverage_pct));
-   roadPopup?.remove();roadPopup=new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(node).addTo(map);
+   const node=popupContent(e.features[0].properties);roadPopup?.remove();roadPopup=new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(node).addTo(map);
   });
- }catch(e){console.error(e);$("status").textContent="実データをまだ読み込めません。GitHub Actionsの処理完了を確認してください。数値の仮表示は行いません。";$("meta").textContent="未処理またはデータ読み込みエラー";fit();}
-});
+ }catch(e){console.error(e);$("status").textContent="地図またはデータの読み込みに失敗しました。ページを再読み込みしてください。";$("meta").textContent="未処理またはデータ読み込みエラー";fit();}
+}
+if(map)map.on("load",start);else start();
 </script></body></html>
