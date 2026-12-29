@@ -10,11 +10,12 @@
 
 「道路種別」で表示したい種類を押すと、選択した種類の道路だけが色付きで表示されます。複数選択でき、再度押すと解除できます。「すべて表示」または最後の選択を解除すると全道路に戻ります。背景地図の道路は残ります。
 
-住宅街（`residential`）、国道299号（今回の `trunk`）、小径（`path`）、農林道等（`track`）に加え、「その他の道路種別」から歩道や階段なども選べます。OSMの道路分類を使っており、森林区域の内外は判定していません。
+住宅街（`residential`）、国道299号（今回の `trunk`）、小径（`path`）、農林道等（`track`）に加え、「その他の道路種別」から歩道や階段なども選べます。道路種別と「町全域／森林メッシュ内／森林メッシュ外」を組み合わせて比較できます。
 
-- **地図の道路の値**は、各区間の割合を区間長で重み付けした平均です。選んだ道路の区間数・合計延長とともに更新されます。推定日陰率の時刻を変えても選択は維持されます。
-- **下表の道路周辺の値**は、全道路の左右各5 mの範囲で、重なる部分を1回だけ数えた面積比です。地図の補足にも表示します。
-- **町域の値**は町全体の面積比です。道路種別の選択には連動しません。
+- **道路周辺**は選択区域内の左右各5 mの有効格子のうち、樹冠または影が占める面積比です。道路種別を複数選んでも、同じ格子は1回だけ数えます。区間長による重み付けは行いません。
+- **区域全体**は同じ区域の全有効格子が分母です。道路種別の選択には連動しません。
+- 境界にかかる区間は線全体を表示し、色とポップアップには選んだ側の格子のみを使います。同じ区間が両側に出るので区間数は足せません。影を受ける場所で分類し、区域外から届く影も含めます。
+- 国土交通省の土地利用細分メッシュの森林（0500）を紫で表示します。約100 mの分類を2 m格子の中心で判定します。法令上の森林区域や個々の木の位置を示すものではありません。森林外には農地・水域も含み、市街地と同義ではありません。樹冠高とは時点や解像度が異なります。
 
 ## 2026年12月21日の集計結果
 
@@ -38,6 +39,7 @@
 |---|---|---|---|
 | [樹冠高 CHMv2](https://registry.opendata.aws/dataforgood-fb-forestsv2/)（Meta・WRI） | 2026年12月21日取得。タイル `1330021031.tif` のうち町域と周囲300 mを含む範囲。衛星撮影日は未確認 | [GeoTIFF（COG）](data/raw/chm/)。約1 m級。各画素に地表からの推定高さ（m）を記録 | 樹冠被覆率と木陰の推定 |
 | [横瀬町の行政界](https://geoshape.ex.nii.ac.jp/city/resource/11361A1984.html)（Geoshape、原典は国土数値情報） | 2023年1月1日、自治体ID `11361A1984` | [GeoJSON](data/raw/boundary.geojson) の面 | 町内の切り出し、太陽位置の代表点の算出 |
+| 森林区分 | 国土交通省 [国土数値情報 土地利用細分メッシュ](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-v3_1.html) 2021年度、5339・5439 | L03b_002 [土地利用種別](https://nlftp.mlit.go.jp/ksj/gml/codelist/LandUseCd-09.html) を加工 | 森林（0500）とその他の比較 |
 | 道路（OpenStreetMap） | 2026年12月21日時点、町内の `highway` のうち対象の道路・小径など | [Overpass JSON](data/raw/osm_overpass.json) → [区間別GeoJSON](docs/data/roads.geojson) | 道路中心線から集計範囲を作成 |
 | 河川・水路（OpenStreetMap） | 同日、`waterway=river` と `waterway=stream` | [同じ取得クエリ](data/raw/overpass_query.txt) → [河川GeoJSON](docs/data/rivers.geojson) | 位置関係を地図に表示。木陰計算には使わない |
 | [淡色地図](https://maps.gsi.go.jp/development/ichiran.html)（国土地理院） | 地図表示時に取得 | PNGタイル（pale） | 背景表示のみ |
@@ -72,7 +74,7 @@
 - `analyze.py`: 再現可能な収集・分析プログラム
 
 ## 再実行
-Python 3.11で `pip install -r requirements.txt`、`python analyze.py`。
+Python 3.11で `pip install -r requirements.txt`、`python analyze.py`、`python forest.py` の順に実行。後者は森林範囲 forest.geojson と集計 areas.json を docs/data に出力。Node.js で `node check-area.cjs` を実行して検算。
 GitHub Actions の **Build Yokoze data and map** を実行するとデータをコミットし、GitHub Pages（Source: GitHub Actions）へデプロイする。設定が未完了の場合、Settings → Pages → Source を GitHub Actions にして再実行する。実行が失敗した場合はログを確認する。データ提供元の障害・接続制限・GitHubの制約により取得できないことがあり、失敗時に架空結果は生成しない。
 
 ## 出典・ライセンス
