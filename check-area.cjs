@@ -19,3 +19,32 @@ for(const key of data.keys){
   }
  }
 }
+
+async function checkRefresh(){
+ const source=script.slice(script.indexOf('async function json(path)'),script.indexOf('function drawFlat'));
+ const roads=JSON.parse(fs.readFileSync('docs/data/roads.geojson','utf8'));
+ const makeLoader=new Function('fetch',source+';return loadDatasets');
+ for(const mode of ['normal','old-summary','short-roads','permanent']){
+  let attempts=0;
+  const load=makeLoader(async (path,opts)=>{
+   assert.equal(opts.cache,'no-store');
+   let payload={};
+   if(path.startsWith('data/summary.json')){
+    attempts++;
+    payload=mode==='old-summary'&&attempts===1?{...summary,created_utc:'old'}:summary;
+   }else{
+    assert.ok(path.includes('?v='));
+    if(attempts===2)assert.ok(path.includes('retry'));
+    if(path.includes('areas.json'))payload=data;
+    if(path.includes('roads.geojson'))payload=mode==='permanent'||(mode==='short-roads'&&attempts===1)?
+      {features:roads.features.slice(1)}:roads;
+   }
+   return {ok:true,json:async()=>payload};
+  });
+  if(mode==='permanent')await assert.rejects(load(),/一致しません/);
+  else assert.equal((await load())[0].created_utc,summary.created_utc);
+  assert.equal(attempts,mode==='normal'?1:2);
+  console.log('PASS',mode);
+ }
+}
+checkRefresh().catch(error=>{console.error(error);process.exitCode=1;});
