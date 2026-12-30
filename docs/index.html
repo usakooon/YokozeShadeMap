@@ -171,18 +171,44 @@ const lookup={forest:["forest-fill"],roads:["road-casing","road-line"],canopy:["
 for(const [id,layers] of Object.entries(lookup))$(id).onchange=()=>{if(id==="roads")roadPopup?.remove();if(!map){for(const layer of layers){const l=flatLayers[layer];if(l)$(id).checked?l.addTo(flatMap):l.remove();}return;}
  for(const layer of layers)if(map.getLayer(layer))map.setLayoutProperty(layer,"visibility",$(id).checked?"visible":"none");};
 $("reset").onclick=fit;update();
-async function json(path){const r=await fetch(path);if(!r.ok)throw new Error(path+" HTTP "+r.status);return r.json();}
+async function json(path){
+ const response=await fetch(path,{cache:"no-store"});
+ if(!response.ok)throw new Error(path+" HTTP "+response.status);
+ return response.json();
+}
+function datasetPath(name,version){
+ return "data/"+name+"?v="+encodeURIComponent(version);
+}
+async function loadDatasets(){
+ for(let attempt=0;attempt<2;attempt++){
+  const retry=attempt?"retry="+Date.now():"";
+  const s=await json("data/summary.json"+(retry?"?"+retry:""));
+  if(s.status!=="complete"||!s.created_utc)throw new Error("Missing analysis summary");
+  const version=s.created_utc+(retry?"-"+retry:"");
+  const [b,r,w,a,forest]=await Promise.all(
+   ["boundary.geojson","roads.geojson","rivers.geojson","areas.json","forest.geojson"]
+   .map(name=>json(datasetPath(name,version))));
+  const count=r.features.length;
+  if(count>0&&count===s.road_segments&&a.created===s.created_utc&&
+     a.regions?.length===3&&a.regions.every(z=>z.rows?.length===count)){
+   return [s,b,r,w,a,forest,version];
+  }
+  console.warn("Map data mismatch",{summary:s.created_utc,areas:a.created,
+    expected:s.road_segments,roads:count,rows:a.regions?.map(z=>z.rows?.length)});
+ }
+ throw new Error("道路と集計データの更新日時または区間数が一致しません。少し待ってから再読み込みしてください。");
+}
 function drawFlat(){
  flatLayers["road-line"].clearLayers().addData(flatData);
 }
-async function setupFlat(s,b,r,w){
+async function setupFlat(s,b,r,w,version){
  const css=document.createElement("link");css.rel="stylesheet";css.href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";document.head.append(css);
  await new Promise((resolve,reject)=>{const lib=document.createElement("script");lib.src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";lib.onload=resolve;lib.onerror=reject;document.head.append(lib);});
  $("map").replaceChildren();
  flatMap=L.map("map",{preferCanvas:true});fit();
  L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",{maxZoom:18,attribution:"地理院タイル | © OpenStreetMap contributors"}).addTo(flatMap);
  const [nw,,se]=s.image_coordinates;
- flatLayers["canopy-overlay"]=L.imageOverlay("data/canopy.png",[[nw[1],nw[0]],[se[1],se[0]]],{opacity:.72});
+ flatLayers["canopy-overlay"]=L.imageOverlay(datasetPath("canopy.png",version),[[nw[1],nw[0]],[se[1],se[0]]],{opacity:.72});
  flatLayers["forest-fill"]=L.geoJSON(forestData,{interactive:false,style:{color:"#7151a7",weight:1,fillOpacity:.18}});
  flatLayers["boundary-line"]=L.geoJSON(b,{style:{color:"#243f39",weight:2,fill:false,dashArray:"5 4"}});
  flatLayers["river-line"]=L.geoJSON(w,{style:{color:"#3e9bc7",weight:2}});
@@ -203,18 +229,17 @@ function popupContent(p){
 }
 async function start(){
  try{
-  const [s,b,r,w,a,forest]=await Promise.all([json("data/summary.json"),json("data/boundary.geojson"),json("data/roads.geojson"),json("data/rivers.geojson"),json("data/areas.json"),json("data/forest.geojson")]);
-  if(a.created!==s.created_utc||a.regions.some(z=>z.rows.length!==r.features.length))throw new Error("Inconsistent datasets");
+  const [s,b,r,w,a,forest,version]=await loadDatasets();
   areas=a;forestData=forest;original=r;
   if(s.status!=="complete"||!r.features.length)throw new Error("No data");
   summary=s;bounds=[[s.bounds[0],s.bounds[1]],[s.bounds[2],s.bounds[3]]];
   if(!map){
-   await setupFlat(s,b,r,w);
+   await setupFlat(s,b,r,w,version);
    initTypes(r.features);ready=true;
    for(const id of Object.keys(lookup))$(id).onchange();
    update();$("status").classList.remove("show");return;
   }
-  map.addSource("chm",{type:"image",url:"data/canopy.png",coordinates:s.image_coordinates});
+  map.addSource("chm",{type:"image",url:datasetPath("canopy.png",version),coordinates:s.image_coordinates});
   map.addLayer({id:"canopy-overlay",type:"raster",source:"chm",paint:{"raster-opacity":0.72,"raster-fade-duration":0}});
   map.addSource("forest",{type:"geojson",data:forestData});
   map.addLayer({id:"forest-fill",type:"fill",source:"forest",paint:{"fill-color":"#7151a7","fill-opacity":.18,"fill-outline-color":"#51328a"}});
@@ -229,7 +254,7 @@ async function start(){
   map.on("click","road-line",e=>{
    const node=popupContent(e.features[0].properties);roadPopup?.remove();roadPopup=new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(node).addTo(map);
   });
- }catch(e){console.error(e);$("status").textContent="地図またはデータの読み込みに失敗しました。ページを再読み込みしてください。";$("meta").textContent="未処理またはデータ読み込みエラー";fit();}
+ }catch(e){console.error(e);$("status").textContent=e.message?.startsWith("道路と集計")?e.message:"地図またはデータの読み込みに失敗しました。ページを再読み込みしてください。";$("meta").textContent="未処理またはデータ読み込みエラー";fit();}
 }
 if(map)map.on("load",start);else start();
 </script></body></html>
