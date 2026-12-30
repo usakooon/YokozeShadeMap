@@ -76,7 +76,8 @@ GitHub Actions の **Build Yokoze data and map** を実行するとデータを�
 - Geoshapeリポジトリ「歴史的行政区域データセットβ版」2023年1月1日 横瀬町（11361A1984）。[取得元](https://geoshape.ex.nii.ac.jp/city/resource/11361A1984.html)。原典：国土交通省 国土数値情報 行政区域データ。出典表示を保持。
 - © OpenStreetMap contributors. [OpenStreetMap copyright](https://www.openstreetmap.org/copyright)。ODbL 1.0。道路・河川及び道路属性の派生データにはODbLを適用し、元データと分析コードを公開。独立したCHM・日陰ラスタはCC BY 4.0。
 - 国土地理院 [淡色地図（地理院タイル）](https://maps.gsi.go.jp/development/ichiran.html)。
-- 本プロジェクト独自の説明・可視化成果は [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。コードはMIT（`LICENSE`）。第三者データにはそれぞれの原ライセンスが適用される。
+- 本プロジェクト独自のコード・解説・可視化成果には [CC BY 4.0（表示 4.0 国際）](https://creativecommons.org/licenses/by/4.0/deed.ja) を適用します。[ライセンス全文](LICENSE)。第三者のデータやソフトウェアには各提供元のライセンスが適用されます。
+- クレジット表記例：© 2026 Hinako Terado, [YOKOZE Shade Map](https://github.com/usakooon/YokozeShadeMap), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。改変した場合はその旨を明記してください。
 
 研究室課題：[12月 YOKOZE Atlas ハッカソン](https://github.com/furuhashilab/README/issues/42#issuecomment-7722502980)／[データ整備ルール](https://github.com/furuhashilab/YOKOZEatlas2026/issues/16)。
 
