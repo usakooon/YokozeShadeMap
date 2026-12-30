@@ -42,6 +42,9 @@ footer{font-size:11px;color:var(--muted);line-height:1.6}
 <main><aside>
 <div><h2>表示する指標</h2><div class="segment" id="modes"><button data-metric="canopy_pct" aria-pressed="true">樹冠被覆率</button><button data-metric="shade_12" aria-pressed="false">推定日陰率</button></div>
 <div id="times" class="times" hidden><button data-time="09" aria-pressed="false">9時</button><button data-time="12" aria-pressed="true">12時</button><button data-time="15" aria-pressed="false">15時</button></div><p class="small" id="mode-note">道路中心線の両側5mの範囲に、高さ2m以上の樹冠がどれだけあるかを表します。</p></div>
+<section class="card" aria-label="集計区域"><h2>集計区域</h2>
+<div class="choices" id="regions"><button data-zone="0" aria-pressed="true">町全域</button><button data-zone="1" aria-pressed="false">森林メッシュ内</button><button data-zone="2" aria-pressed="false">森林メッシュ外</button></div>
+<p class="small">2021年度の土地利用（約100m単位）。森林外には農地や河川も含みます。法令上の森林区域とは異なります。</p></section>
 <section class="card" id="types" hidden aria-label="道路種別">
 <div class="filterhead"><h2>道路種別</h2><button id="alltypes" aria-pressed="true">すべて表示</button></div>
 <p class="small">複数選択可。選択中の種類を押すと解除します。</p>
@@ -54,11 +57,12 @@ footer{font-size:11px;color:var(--muted);line-height:1.6}
 <label><input id="roads" type="checkbox" checked>道路区間</label>
 <label><input id="canopy" type="checkbox" checked>樹冠高（背景）</label>
 <div class="chm-ramp"><span>2m</span><i style="background:#b2dc8d"></i><i style="background:#6eaf69"></i><i style="background:#318454"></i><i style="background:#196445"></i><i style="background:#0b4636"></i><span>30m以上</span></div>
+<label><input id="forest" type="checkbox">森林メッシュ（紫）</label>
 <label><input id="rivers" type="checkbox" checked>河川・水路</label>
 <label><input id="boundary" type="checkbox" checked>町境界</label>
 </div><button id="reset" style="margin-top:14px;width:100%">横瀬町全体を表示</button></div>
-<details open><summary>分析方法と注意点</summary><p>樹冠高を2m格子に変換し、道路中心線を最大100m程度の区間に分割。中心線の両側5mのバッファで、高さ2m以上の樹冠がある格子の割合を集計します。町全体の値には山林が含まれます。比較対象となる他地域は未調査です。</p><p>日陰は6月21日の9・12・15時（JST）、樹木を不透明な鉛直柱と仮定して、平坦な地面へ投影した潜在的な日陰です。地形・建物・樹冠透過率や現地の気象は考慮していません。実測日陰率ではありません。CHMv2の0値には欠測が含まれ得るため、被覆率を過小評価する可能性があります。道路幅や歩道の位置も実測ではありません。</p></details>
-<footer>樹冠高：Meta &amp; WRI, CHMv2 (2026), CC BY 4.0、元画像 © Vantor。行政界：Geoshape／国土数値情報（2023）。道路・河川：© OpenStreetMap contributors（ODbL）。背景：国土地理院 淡色地図。<p><a href="https://github.com/usakooon/YokozeShadeMap">方法・出典・RAWデータ</a></p></footer>
+<details open><summary>分析方法と注意点</summary><p>樹冠高を2m格子に変換し、道路中心線を最大100m程度の区間に分割。中心線の両側5mのバッファで、高さ2m以上の樹冠がある格子の割合を集計します。集計区域をまたぐ区間は線全体を表示し、選んだ側の格子だけを集計します。背景の樹冠高は全域を表示します。比較対象となる他地域は未調査です。</p><p>日陰は6月21日の9・12・15時（JST）、樹木を不透明な鉛直柱と仮定して、平坦な地面へ投影した潜在的な日陰です。地形・建物・樹冠透過率や現地の気象は考慮していません。実測日陰率ではありません。CHMv2の0値には欠測が含まれ得るため、被覆率を過小評価する可能性があります。道路幅や歩道の位置も実測ではありません。</p></details>
+<footer>森林区分：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-v3_1.html">国土数値情報（土地利用細分メッシュ）</a>（国土交通省、2021年度）を加工。樹冠高：Meta &amp; WRI, CHMv2 (2026), CC BY 4.0、元画像 © Vantor。行政界：Geoshape／国土数値情報（2023）。道路・河川：© OpenStreetMap contributors（ODbL）。背景：国土地理院 淡色地図。<p><a href="https://github.com/usakooon/YokozeShadeMap">方法・出典・RAWデータ</a></p></footer>
 </aside><div class="mapwrap"><div id="map"></div><div id="status" role="status" class="show">地図とデータを読み込み中…</div></div></main>
 <script>
 const $=id=>document.getElementById(id), pct=n=>typeof n==="number"?n.toFixed(2)+"%":"—";
@@ -104,15 +108,38 @@ function applyTypes(){
  $("roads").onchange();
  update();
 }
-function statsForSelection(key){
- let count=0, length=0, valid=0, total=0;
- for(const p of segments){
-  if(chosen.size&&!chosen.has(p.highway))continue;
-  count++;length+=p.length_m;
-  if(Number.isFinite(p[key])){valid+=p.length_m;total+=p.length_m*p[key];}
+let areas, forestData, original, zone=0;
+const zoneNames=["町全域","森林メッシュ内","森林メッシュ外"];
+function areaRatio(data, z, selection, key){
+ const index=data.keys.indexOf(key)+3;
+ const mask=data.types.reduce((m,k,i)=>!selection.size||selection.has(k)?m|(1<<i):m,0);
+ let total=0,valid=0,hits=0;
+ for(const row of data.regions[z].groups){
+  if(!(row[0]&mask))continue;
+  total+=row[1];valid+=row[2];hits+=row[index];
  }
- return {count,length,mean:valid?total/valid:null};
+ return {valid,hits,mean:valid&&valid>=total*.8?100*hits/valid:null};
 }
+function statsForSelection(key){
+ const rows=segments.filter(p=>!chosen.size||chosen.has(p.highway));
+ return {...areaRatio(areas,zone,chosen,key), count:rows.length,
+         length:rows.reduce((s,p)=>s+p.length_m,0)};
+}
+function changeZone(next){
+ if(!ready)return;
+ zone=next;
+ const rows=areas.regions[zone].rows;
+ flatData={...original,features:original.features.flatMap((f,i)=>rows[i]?
+   [{...f,properties:{...f.properties,...rows[i]}}]:[])};
+ segments=flatData.features.map(f=>f.properties);
+ if(map)map.getSource("roads").setData(flatData);
+ else flatMap.closePopup();
+ document.querySelectorAll("[data-zone]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.zone===zone)));
+ $("forest").checked=zone!==0;
+ $("forest").onchange();
+ applyTypes();
+}
+for(const b of document.querySelectorAll("[data-zone]"))b.onclick=()=>changeZone(+b.dataset.zone);
 function update(){
  document.querySelectorAll("[data-metric]").forEach(b=>b.setAttribute("aria-pressed",String((metric==="canopy_pct")===(b.dataset.metric==="canopy_pct"))));
  $("times").hidden=metric==="canopy_pct";
@@ -126,19 +153,21 @@ function update(){
   const labels=[...chosen].map(k=>typeLabel[k]||k);
   $("alltypes").setAttribute("aria-pressed",String(all));
   document.querySelectorAll("[data-kind]").forEach(btn=>btn.setAttribute("aria-pressed",String(chosen.has(btn.dataset.kind))));
-  $("filter-note").textContent=(all?"全道路":labels.join("・"))+" ｜ "+stat.count.toLocaleString("ja-JP")+"区間・"+(stat.length/1000).toFixed(2)+" km";
-  $("result-title").textContent=all?"横瀬町の分析結果":"選択した道路と町全域";
-  $("road-label").textContent=(all?"全道路":"選択道路")+"の"+(shade?"推定日陰率":"樹冠被覆率");
+  $("filter-note").textContent=(all?"全道路":labels.join("・"))+" ｜ "+stat.count.toLocaleString("ja-JP")+"区間"+(zone?"":"・"+(stat.length/1000).toFixed(2)+" km")+" ｜ 有効面積 "+(stat.valid*areas.cellArea).toLocaleString("ja-JP")+" m²";
+  $("result-title").textContent=zoneNames[zone]+"の分析結果";
+  const title=shade?"推定日陰率":"樹冠被覆率";
+  $("road-label").textContent=(all?"全道路":"選択道路")+"周辺の"+title;
+  $("town-label").textContent=(zone?"区域全体":"町全体")+"の"+title;
   $("road-stat").textContent=pct(stat.mean);
-  $("town-stat").textContent=pct(summary.town[metric]);
-  $("meta").textContent="道路は区間長で重み付けした平均。町域は山林を含む面積比で固定。全道路の重複を除いた面積比は"+pct(summary.overall[metric])+"。";
+  $("town-stat").textContent=pct(areas.regions[zone].town[metric]);
+  $("meta").textContent=(stat.count?"":"該当する道路区間がありません。")+"道路は左右各5mの重複を除いた面積比。右の値は道路種別に関係なく区域全体を集計。"+(zone?"線は区間全体を示し、数値は選択区域内のみ。":"");
  }
  if(ready&&!map){drawFlat();return;}
  if(ready)map.setPaintProperty("road-line","line-color",paint());
 }
 for(const b of document.querySelectorAll("[data-metric]"))b.onclick=()=>{metric=b.dataset.metric==="canopy_pct"?"canopy_pct":"shade_"+selectedTime;update();};
 for(const b of document.querySelectorAll("[data-time]"))b.onclick=()=>{selectedTime=b.dataset.time;metric="shade_"+selectedTime;update();};
-const lookup={roads:["road-casing","road-line"],canopy:["canopy-overlay"],rivers:["river-line"],boundary:["boundary-line"]};
+const lookup={forest:["forest-fill"],roads:["road-casing","road-line"],canopy:["canopy-overlay"],rivers:["river-line"],boundary:["boundary-line"]};
 for(const [id,layers] of Object.entries(lookup))$(id).onchange=()=>{if(id==="roads")roadPopup?.remove();if(!map){for(const layer of layers){const l=flatLayers[layer];if(l)$(id).checked?l.addTo(flatMap):l.remove();}return;}
  for(const layer of layers)if(map.getLayer(layer))map.setLayoutProperty(layer,"visibility",$(id).checked?"visible":"none");};
 $("reset").onclick=fit;update();
@@ -154,6 +183,7 @@ async function setupFlat(s,b,r,w){
  L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",{maxZoom:18,attribution:"地理院タイル | © OpenStreetMap contributors"}).addTo(flatMap);
  const [nw,,se]=s.image_coordinates;
  flatLayers["canopy-overlay"]=L.imageOverlay("data/canopy.png",[[nw[1],nw[0]],[se[1],se[0]]],{opacity:.72});
+ flatLayers["forest-fill"]=L.geoJSON(forestData,{interactive:false,style:{color:"#7151a7",weight:1,fillOpacity:.18}});
  flatLayers["boundary-line"]=L.geoJSON(b,{style:{color:"#243f39",weight:2,fill:false,dashArray:"5 4"}});
  flatLayers["river-line"]=L.geoJSON(w,{style:{color:"#3e9bc7",weight:2}});
  flatData=r;
@@ -168,12 +198,14 @@ function popupContent(p){
  const node=document.createElement("div");node.className="popup";
  const h=document.createElement("h3");h.textContent=p.name||"道路区間";node.append(h);
  const add=(label,value)=>{const el=document.createElement("p");el.textContent=label+" "+value;node.append(el);};
-    add("道路種別",(typeLabel[p.highway]||p.highway)+" ("+p.highway+")");add("区間長",Number(p.length_m).toFixed(0)+"m");add("樹冠被覆率",pct(p.canopy_pct));add("推定日陰率（9時）",pct(p.shade_09));add("推定日陰率（12時）",pct(p.shade_12));add("推定日陰率（15時）",pct(p.shade_15));add("有効格子率",pct(p.data_coverage_pct));
+    add("道路種別",(typeLabel[p.highway]||p.highway)+" ("+p.highway+")");add("集計区域",zoneNames[zone]);add("区間全長",Number(p.length_m).toFixed(0)+"m");add("樹冠被覆率",pct(p.canopy_pct));add("推定日陰率（9時）",pct(p.shade_09));add("推定日陰率（12時）",pct(p.shade_12));add("推定日陰率（15時）",pct(p.shade_15));add("有効格子率",pct(p.data_coverage_pct));
  return node;
 }
 async function start(){
  try{
-  const [s,b,r,w]=await Promise.all([json("data/summary.json"),json("data/boundary.geojson"),json("data/roads.geojson"),json("data/rivers.geojson")]);
+  const [s,b,r,w,a,forest]=await Promise.all([json("data/summary.json"),json("data/boundary.geojson"),json("data/roads.geojson"),json("data/rivers.geojson"),json("data/areas.json"),json("data/forest.geojson")]);
+  if(a.created!==s.created_utc||a.regions.some(z=>z.rows.length!==r.features.length))throw new Error("Inconsistent datasets");
+  areas=a;forestData=forest;original=r;
   if(s.status!=="complete"||!r.features.length)throw new Error("No data");
   summary=s;bounds=[[s.bounds[0],s.bounds[1]],[s.bounds[2],s.bounds[3]]];
   if(!map){
@@ -184,6 +216,8 @@ async function start(){
   }
   map.addSource("chm",{type:"image",url:"data/canopy.png",coordinates:s.image_coordinates});
   map.addLayer({id:"canopy-overlay",type:"raster",source:"chm",paint:{"raster-opacity":0.72,"raster-fade-duration":0}});
+  map.addSource("forest",{type:"geojson",data:forestData});
+  map.addLayer({id:"forest-fill",type:"fill",source:"forest",paint:{"fill-color":"#7151a7","fill-opacity":.18,"fill-outline-color":"#51328a"}});
   map.addSource("boundary",{type:"geojson",data:b});map.addLayer({id:"boundary-line",type:"line",source:"boundary",paint:{"line-color":"#243f39","line-width":1.8,"line-dasharray":[4,2]}});
   map.addSource("river",{type:"geojson",data:w,attribution:"© OpenStreetMap contributors"});
   map.addLayer({id:"river-line",type:"line",source:"river",paint:{"line-color":"#3e9bc7","line-width":["match",["get","waterway"],"river",3,1.5],"line-opacity":0.85}});

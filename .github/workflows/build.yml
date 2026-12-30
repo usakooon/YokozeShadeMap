@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - analyze.py
+      - forest.py
+      - check-area.cjs
       - requirements.txt
       - docs/index.html
       - .github/workflows/build.yml
@@ -25,7 +27,10 @@ jobs:
       - name: Install published GIS libraries
         run: pip install -r requirements.txt
       - name: Acquire and analyze open datasets
-        run: python analyze.py
+        run: |
+          python analyze.py
+          python forest.py
+          node check-area.cjs
       - name: Verify real data outputs
         run: |
           python - <<'PY'
