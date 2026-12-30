@@ -1,0 +1,74 @@
+name: Inspect imagery dates
+on:
+  push:
+    branches: [docs/yokoze-imagery-dates]
+    paths: [.github/workflows/inspect-imagery.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install shapely pyproj fiona requests
+      - run: |
+          python -u - <<'PY'
+          import requests,json,collections,fiona,traceback
+          from fiona.io import ZipMemoryFile
+          from shapely.geometry import shape
+          from shapely.ops import transform,unary_union
+          from shapely import make_valid
+          from pyproj import Transformer
+          town=shape(json.load(open("docs/data/boundary.geojson"))["features"][0]["geometry"])
+          project=Transformer.from_crs(4326,6677,always_xy=True).transform
+          area=transform(project,town)
+          print("Town",town.bounds,area.area)
+          def report(rows):
+              pieces=collections.defaultdict(list)
+              for geom,d in rows:
+                  cut=make_valid(geom).intersection(town)
+                  if cut.area>0: pieces[str(d)].append(transform(project,cut))
+              merged=[]
+              for date,gs in sorted(pieces.items()):
+                  u=unary_union(gs)
+                  merged.append(u)
+                  print("DATE",date,len(gs),round(u.area,1),round(u.area/area.area*100,4))
+              print("Coverage",unary_union(merged).area/area.area)
+          try:
+              base="https://dataforgood-fb-data.s3.us-east-1.amazonaws.com/"
+              prefix="forests/v2/global/dinov3_global_chm_v2_ml3/metadata/"
+              url=base+prefix+"1330021031.geojson"
+              res=requests.get(url,timeout=120)
+              print("Metadata",url,res.status_code)
+              if not res.ok:
+                  print(requests.get(base,params={"list-type":2,"prefix":prefix,"max-keys":4}).text[:1600])
+              obj=res.json()
+              rows=obj["features"]
+              print("Schema",obj.get("crs"),rows[0]["properties"],shape(rows[0]["geometry"]).bounds)
+              back=Transformer.from_crs(3857,4326,always_xy=True).transform
+              def geom(row):
+                  g=shape(row["geometry"])
+                  return transform(back,g) if g.bounds[0]>180 else g
+              report((geom(r),r["properties"]) for r in rows)
+          except Exception:
+              traceback.print_exc()
+          land=[]
+          for tile in (5339,5439):
+              url=f"https://nlftp.mlit.go.jp/ksj/gml/data/L03-b/L03-b-21/L03-b-21_{tile}-jgd2011_GML.zip"
+              res=requests.get(url,timeout=180)
+              res.raise_for_status()
+              with ZipMemoryFile(res.content) as z:
+                  for layer in z.listlayers():
+                      with z.open(layer=layer) as src:
+                          print("LAND",tile,src.schema)
+                          field=list(src.schema["properties"])[2]
+                          for r in src.filter(bbox=town.bounds):
+                              land.append((shape(r.geometry),r.properties[field]))
+          report(land)
+          PY
